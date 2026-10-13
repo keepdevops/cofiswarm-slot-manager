@@ -37,9 +37,53 @@ func TestSnapshotComputesLlamaUsage(t *testing.T) {
 	}
 }
 
-func TestSnapshotMLXIsZeroPressure(t *testing.T) {
-	got := Snapshot([]Endpoint{{EndpointID: "m", Engine: "mlx", Port: 8083}})
-	if len(got) != 1 || got[0].Usage == nil || *got[0].Usage != 0 {
-		t.Fatalf("mlx entry = %+v", got)
+func hostPort(t *testing.T, url string) (string, int) {
+	t.Helper()
+	host, portStr, err := net.SplitHostPort(strings.TrimPrefix(url, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(portStr)
+	return host, port
+}
+
+func TestSnapshotMLXUpIsZeroPressure(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer ts.Close()
+	host, port := hostPort(t, ts.URL)
+	got := Snapshot([]Endpoint{{EndpointID: "m", Engine: "mlx", Host: host, Port: port}})
+	if len(got) != 1 || !got[0].OK || got[0].Usage == nil || *got[0].Usage != 0 || got[0].Error != "" {
+		t.Fatalf("reachable mlx entry = %+v", got)
+	}
+}
+
+func TestSnapshotMLXFallsBackToModels(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" { // an older server without /health
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer ts.Close()
+	host, port := hostPort(t, ts.URL)
+	if got := Snapshot([]Endpoint{{Engine: "mlx", Host: host, Port: port}}); !got[0].OK {
+		t.Fatalf("mlx with only /v1/models should be ok: %+v", got[0])
+	}
+}
+
+func TestSnapshotMLXDownIsNotOK(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	host, port := hostPort(t, ts.URL)
+	ts.Close() // nothing listening on that port any more
+	got := Snapshot([]Endpoint{{EndpointID: "m", Engine: "mlx", Host: host, Port: port}})
+	if len(got) != 1 || got[0].OK || got[0].Usage != nil || got[0].Error == "" {
+		t.Fatalf("down mlx must not report ok (the old hardcode did): %+v", got)
 	}
 }

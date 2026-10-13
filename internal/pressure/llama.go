@@ -28,18 +28,14 @@ type Entry struct {
 	SlotsBusy  int      `json:"slots_busy"`
 	SlotsTotal int      `json:"slots_total"`
 	EndpointID string   `json:"endpoint_id,omitempty"`
+	Error      string   `json:"error,omitempty"` // why ok is false, when known
 }
 
 func Snapshot(endpoints []Endpoint) []Entry {
 	out := make([]Entry, 0, len(endpoints))
 	for _, ep := range endpoints {
 		if ep.Engine == "mlx" {
-			out = append(out, Entry{
-				Port: ep.Port, Names: ep.Names, Backend: "mlx",
-				OK: true, EndpointID: ep.EndpointID,
-			})
-			u := 0.0
-			out[len(out)-1].Usage = &u
+			out = append(out, queryMLX(ep))
 			continue
 		}
 		out = append(out, queryLlama(ep))
