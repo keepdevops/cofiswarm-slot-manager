@@ -18,16 +18,16 @@ type Endpoint struct {
 }
 
 type Entry struct {
-	Port        int      `json:"port"`
-	Names       []string `json:"names"`
-	Backend     string   `json:"backend"`
-	OK          bool     `json:"ok"`
-	Usage       *float64 `json:"usage"`
-	KVUsed      *int64   `json:"kv_used"`
-	KVTotal     *int64   `json:"kv_total"`
-	SlotsBusy   int      `json:"slots_busy"`
-	SlotsTotal  int      `json:"slots_total"`
-	EndpointID  string   `json:"endpoint_id,omitempty"`
+	Port       int      `json:"port"`
+	Names      []string `json:"names"`
+	Backend    string   `json:"backend"`
+	OK         bool     `json:"ok"`
+	Usage      *float64 `json:"usage"`
+	KVUsed     *int64   `json:"kv_used"`
+	KVTotal    *int64   `json:"kv_total"`
+	SlotsBusy  int      `json:"slots_busy"`
+	SlotsTotal int      `json:"slots_total"`
+	EndpointID string   `json:"endpoint_id,omitempty"`
 }
 
 func Snapshot(endpoints []Endpoint) []Entry {

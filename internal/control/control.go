@@ -23,9 +23,9 @@ type Reading struct {
 
 // Deps are injected so the loop is testable without live servers/kvpool.
 type Deps struct {
-	Snapshot func() []Reading                          // current per-endpoint pressure
-	Evaluate func(usage float64) (clear, evict bool)   // kvpool decision
-	Evict    func(r Reading) int                        // perform eviction; returns slots cleared
+	Snapshot func() []Reading                        // current per-endpoint pressure
+	Evaluate func(usage float64) (clear, evict bool) // kvpool decision
+	Evict    func(r Reading) int                     // perform eviction; returns slots cleared
 }
 
 // Tick runs one pass: evaluate each endpoint and evict where the policy fires.
