@@ -7,27 +7,19 @@ import (
 	"time"
 )
 
-// mlxProbePaths are tried in order; mlx_lm.server serves both (/health since 0.2x).
-var mlxProbePaths = []string{"/health", "/v1/models"}
-
-// checkMLX reports whether the mlx_lm server at base answers a health route with a 2xx.
-// It returns the last failure when none does.
+// checkMLX applies the swarm's one reachability rule for OpenAI-compatible model servers:
+// GET /v1/models answers 2xx within the client's timeout (3s).
 func checkMLX(client *http.Client, base string) error {
-	var last error
-	for _, p := range mlxProbePaths {
-		resp, err := client.Get(base + p)
-		if err != nil {
-			last = err
-			continue
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-		resp.Body.Close()
-		if resp.StatusCode >= 200 && resp.StatusCode <= 299 {
-			return nil
-		}
-		last = fmt.Errorf("GET %s%s: %s", base, p, resp.Status)
+	resp, err := client.Get(base + "/v1/models")
+	if err != nil {
+		return err
 	}
-	return last
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("GET %s/v1/models: %s", base, resp.Status)
+	}
+	return nil
 }
 
 // queryMLX probes an MLX endpoint instead of assuming it is up. mlx_lm.server exposes no KV

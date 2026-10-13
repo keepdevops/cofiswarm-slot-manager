@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 
 	"github.com/keepdevops/cofiswarm-observer-sdk/pkg/servicecomponent"
+	"github.com/keepdevops/cofiswarm-slot-manager/internal/evict"
 	"github.com/keepdevops/cofiswarm-slot-manager/internal/pressure"
 )
 
@@ -62,25 +63,9 @@ func evictHandler(d Deps) servicecomponent.Handler {
 			return nil, err
 		}
 		eps := d.Endpoints()
-		slotsBy := make(map[string]int)
-		for _, e := range d.Snapshot(eps) {
-			if e.EndpointID != "" {
-				slotsBy[e.EndpointID] = e.SlotsTotal
-			}
-		}
-		cleared, acted := 0, 0
-		for _, ep := range eps {
-			if req.EndpointID != "" && ep.EndpointID != req.EndpointID {
-				continue
-			}
-			slots := slotsBy[ep.EndpointID]
-			if slots < 1 {
-				slots = 1
-			}
-			cleared += d.Evict(ep.Host, ep.Port, slots)
-			acted++
-		}
-		return evictReply{SchemaVersion: servicecomponent.SchemaVersion, OK: true, Cleared: cleared, Endpoints: acted}, nil
+		res := evict.Run(eps, d.Snapshot(eps), req.EndpointID, d.Evict)
+		return evictReply{SchemaVersion: servicecomponent.SchemaVersion, OK: len(res.Unreachable) == 0,
+			Cleared: res.Cleared, Endpoints: res.Endpoints, Skipped: res.Skipped, Unreachable: res.Unreachable}, nil
 	}
 }
 
@@ -100,9 +85,11 @@ type pressureReply struct {
 }
 
 type evictReply struct {
-	SchemaVersion string `json:"schema_version"`
-	OK            bool   `json:"ok"`
-	Error         string `json:"error,omitempty"`
-	Cleared       int    `json:"cleared"`
-	Endpoints     int    `json:"endpoints"`
+	SchemaVersion string   `json:"schema_version"`
+	OK            bool     `json:"ok"`
+	Error         string   `json:"error,omitempty"`
+	Cleared       int      `json:"cleared"`
+	Endpoints     int      `json:"endpoints"`
+	Skipped       []string `json:"skipped,omitempty"`
+	Unreachable   []string `json:"unreachable,omitempty"`
 }

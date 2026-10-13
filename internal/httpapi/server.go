@@ -71,11 +71,7 @@ func (s *Server) Handler() http.Handler {
 		enc := json.NewEncoder(w)
 		_ = enc.Encode(pressure.Snapshot(eps))
 	})
-	mux.HandleFunc("/api/pressure/evict", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"accepted","note":"port to legacy/cpp/coordinator_kv_ops"}`))
-	})
+	mux.HandleFunc("/api/pressure/evict", s.handleEvict)
 	mux.HandleFunc("/v1/endpoints", func(w http.ResponseWriter, _ *http.Request) {
 		s.mu.RLock()
 		defer s.mu.RUnlock()

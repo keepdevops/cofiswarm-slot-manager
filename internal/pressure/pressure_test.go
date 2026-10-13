@@ -49,11 +49,11 @@ func hostPort(t *testing.T, url string) (string, int) {
 
 func TestSnapshotMLXUpIsZeroPressure(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/health" {
+		if r.URL.Path != "/v1/models" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		_, _ = w.Write([]byte(`{"data":[]}`))
 	}))
 	defer ts.Close()
 	host, port := hostPort(t, ts.URL)
@@ -63,18 +63,18 @@ func TestSnapshotMLXUpIsZeroPressure(t *testing.T) {
 	}
 }
 
-func TestSnapshotMLXFallsBackToModels(t *testing.T) {
+func TestSnapshotMLXHealthOnlyIsNotOK(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/models" { // an older server without /health
+		if r.URL.Path != "/health" { // answers /health but not the OpenAI route
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		_, _ = w.Write([]byte(`{"data":[]}`))
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	}))
 	defer ts.Close()
 	host, port := hostPort(t, ts.URL)
-	if got := Snapshot([]Endpoint{{Engine: "mlx", Host: host, Port: port}}); !got[0].OK {
-		t.Fatalf("mlx with only /v1/models should be ok: %+v", got[0])
+	if got := Snapshot([]Endpoint{{Engine: "mlx", Host: host, Port: port}}); got[0].OK {
+		t.Fatalf("the rule is GET /v1/models; /health alone must not count: %+v", got[0])
 	}
 }
 

@@ -9,16 +9,16 @@ import (
 
 func fakeDeps(evicted *int) Deps {
 	eps := []pressure.Endpoint{
-		{EndpointID: "e1", Host: "h1", Port: 8086},
-		{EndpointID: "e2", Host: "h2", Port: 8087},
+		{EndpointID: "e1", Engine: "llama", Host: "h1", Port: 8086},
+		{EndpointID: "e2", Engine: "llama", Host: "h2", Port: 8087},
 	}
 	usage := 0.9
 	return Deps{
 		Endpoints: func() []pressure.Endpoint { return eps },
 		Snapshot: func([]pressure.Endpoint) []pressure.Entry {
 			return []pressure.Entry{
-				{EndpointID: "e1", Port: 8086, SlotsTotal: 4, Usage: &usage},
-				{EndpointID: "e2", Port: 8087, SlotsTotal: 2, Usage: &usage},
+				{EndpointID: "e1", Port: 8086, OK: true, SlotsTotal: 4, Usage: &usage},
+				{EndpointID: "e2", Port: 8087, OK: true, SlotsTotal: 2, Usage: &usage},
 			}
 		},
 		Evict: func(host string, port, slots int) int { *evicted += slots; return slots },
