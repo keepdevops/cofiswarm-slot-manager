@@ -21,7 +21,7 @@ Default listen: `:8013` (`cofiswarm-common/ports/well-known.yaml`).
 
 ```bash
 make build
-./bin/cofiswarm-slot-manager -config configs/endpoints.json
+./bin/cofiswarm-slot-manager -config configs/endpoints.example.json
 ```
 
 ## Configuration
@@ -32,14 +32,17 @@ Standalone — no FHS coupling. The endpoint roster is resolved in this order:
 |--------|-------|
 | `-config <path>` flag | highest precedence |
 | `COFISWARM_SLOT_MANAGER_CONFIG` env | for containers/host runners |
-| `configs/endpoints.json` (repo-relative) | default; ships with the binary |
+
+Neither set is a startup error, and so is an unreadable config: there is no bundled roster.
+`cofiswarm-deploy` renders the endpoints of the model servers the host runs;
+`configs/endpoints.example.json` shows the shape.
 
 Nothing is read from or written to `/etc/cofiswarm`, `/var/lib/cofiswarm`, or
 `/var/log/cofiswarm`.
 
 `COFISWARM_ENDPOINT_HOST` (optional) rewrites every endpoint host after load — a
 containerized deploy fronting host inference sets it to `host.docker.internal` so the
-roster resolves to the host without editing the repo config (which stays `127.0.0.1` for
+roster resolves to the host without editing the config (which stays `127.0.0.1` for
 host/native runs). Mirrors the `COFISWARM_AGENT_HOST` override dispatch/modes use.
 
 ## Test

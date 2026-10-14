@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -29,19 +28,18 @@ func main() {
 	natsURL := flag.String("nats", "nats://127.0.0.1:4222", "NATS URL (bus mode)")
 	flag.Parse()
 	// Standalone config resolution — no FHS coupling. Order: -config flag, then
-	// COFISWARM_SLOT_MANAGER_CONFIG, then the repo-relative configs/endpoints.json that ships
-	// with the binary. Containers/host runners point it elsewhere via the flag or env.
+	// COFISWARM_SLOT_MANAGER_CONFIG. There is no bundled roster: the deployment renders the
+	// endpoints of the model servers it actually runs (configs/endpoints.example.json shows the shape).
 	if *cfg == "" {
-		if v := os.Getenv("COFISWARM_SLOT_MANAGER_CONFIG"); v != "" {
-			*cfg = v
-		} else {
-			*cfg = filepath.Join("configs", "endpoints.json")
-		}
+		*cfg = os.Getenv("COFISWARM_SLOT_MANAGER_CONFIG")
+	}
+	if *cfg == "" {
+		log.Fatal("slot-manager: no endpoints config — pass -config or set COFISWARM_SLOT_MANAGER_CONFIG")
 	}
 	srv, err := httpapi.New(*cfg)
 	if err != nil {
-		log.Printf("warn: endpoints config: %v (serving empty pressure)", err)
-		srv, _ = httpapi.New("")
+		// Serving empty pressure would read as "no load" — fail instead.
+		log.Fatalf("slot-manager: endpoints config %s: %v", *cfg, err)
 	}
 
 	if *busMode {

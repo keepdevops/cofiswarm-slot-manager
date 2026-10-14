@@ -1,0 +1,12 @@
+{
+  "endpoints": [
+    {
+      "endpoint_id": "example",
+      "engine": "llama",
+      "host": "127.0.0.1",
+      "port": 8080,
+      "names": ["agent-a", "agent-b"],
+      "draft_max": 0
+    }
+  ]
+}
