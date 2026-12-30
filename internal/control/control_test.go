@@ -1,6 +1,10 @@
 package control
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/keepdevops/cofiswarm-slot-manager/internal/pressure"
+)
 
 func TestTickEvictsOnlyWhenPolicyFires(t *testing.T) {
 	readings := []Reading{
@@ -39,5 +43,21 @@ func TestTickNoActionWhenAllNominal(t *testing.T) {
 	}
 	if fired := Tick(d); fired != 0 {
 		t.Fatalf("fired = %d, want 0", fired)
+	}
+}
+
+func TestReadingsFromSkipsMLX(t *testing.T) {
+	zero, high := 0.0, 0.9
+	entries := []pressure.Entry{
+		{EndpointID: "llama", OK: true, Port: 1, SlotsTotal: 2, Usage: &high},
+		{EndpointID: "mlx", OK: true, Port: 2, SlotsTotal: 1, Usage: &zero},
+	}
+	eps := []pressure.Endpoint{
+		{EndpointID: "llama", Engine: "llama", Host: "h1", Port: 1},
+		{EndpointID: "mlx", Engine: "mlx", Host: "h2", Port: 2},
+	}
+	got := ReadingsFrom(entries, eps)
+	if len(got) != 1 || got[0].EndpointID != "llama" {
+		t.Fatalf("want only llama reading, got %+v", got)
 	}
 }

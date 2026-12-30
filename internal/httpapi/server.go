@@ -4,18 +4,24 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/keepdevops/cofiswarm-slot-manager/internal/pressure"
 )
 
 type Server struct {
-	mu        sync.RWMutex
-	endpoints []pressure.Endpoint
+	mu         sync.RWMutex
+	endpoints  []pressure.Endpoint
+	CORSOrigin string // when set, sent as Access-Control-Allow-Origin on selected routes
+	AuthToken  string // when set, /api/* requires Authorization: Bearer <token>
 }
 
 func New(path string) (*Server, error) {
-	s := &Server{}
+	s := &Server{
+		CORSOrigin: os.Getenv("SLOT_MANAGER_CORS_ORIGIN"),
+		AuthToken:  os.Getenv("SLOT_MANAGER_TOKEN"),
+	}
 	if path != "" {
 		if err := s.LoadEndpoints(path); err != nil {
 			return nil, err
@@ -64,7 +70,7 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write([]byte("ok"))
 	})
 	mux.HandleFunc("/api/pressure", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
+		s.setCORS(w, true)
 		s.mu.RLock()
 		eps := append([]pressure.Endpoint(nil), s.endpoints...)
 		s.mu.RUnlock()
@@ -77,5 +83,38 @@ func (s *Server) Handler() http.Handler {
 		defer s.mu.RUnlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"endpoints": s.endpoints})
 	})
-	return mux
+	var h http.Handler = mux
+	if s.AuthToken != "" {
+		h = requireBearer(s.AuthToken, mux)
+	}
+	return h
+}
+
+// setCORS sets Access-Control-Allow-Origin when SLOT_MANAGER_CORS_ORIGIN is configured.
+// allowWildcard permits sending "*" when that is the configured value; evict passes false
+// so a misconfigured wildcard never lands on the mutating route.
+func (s *Server) setCORS(w http.ResponseWriter, allowWildcard bool) {
+	origin := s.CORSOrigin
+	if origin == "" {
+		return
+	}
+	if origin == "*" && !allowWildcard {
+		return
+	}
+	w.Header().Set("Access-Control-Allow-Origin", origin)
+}
+
+func requireBearer(token string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			got := r.Header.Get("Authorization")
+			if got != "Bearer "+token {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "unauthorized"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }

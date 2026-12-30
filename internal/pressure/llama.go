@@ -53,7 +53,9 @@ func queryLlama(ep Endpoint) Entry {
 
 	var nCtx int64
 	var totalSlots int
+	propsOK := false
 	if body, ok := get(client, base+"/props"); ok {
+		propsOK = true
 		var j map[string]any
 		if json.Unmarshal(body, &j) == nil {
 			if v, ok := j["total_slots"].(float64); ok {
@@ -74,19 +76,35 @@ func queryLlama(ep Endpoint) Entry {
 
 	var kvUsed int64
 	var busy int
+	slotsOK := false
+	kvFieldSeen := false
 	if body, ok := get(client, base+"/slots"); ok {
 		var slots []map[string]any
 		if json.Unmarshal(body, &slots) == nil {
+			slotsOK = true
 			totalSlots = len(slots)
 			for _, s := range slots {
-				if id, _ := s["id"].(float64); id >= 0 {
-					if n, _ := s["n"].(float64); n > 0 {
-						busy++
-						kvUsed += int64(n)
-					}
+				used, isBusy, seen := slotUsage(s)
+				if seen {
+					kvFieldSeen = true
+				}
+				if used > 0 {
+					kvUsed += used
+				}
+				if isBusy {
+					busy++
 				}
 			}
 		}
+	}
+
+	if !slotsOK && !propsOK {
+		e.Error = "unreachable: /props and /slots failed"
+		return e
+	}
+	if !slotsOK {
+		e.Error = "no /slots available; restart llama-server with --slots"
+		return e
 	}
 
 	if totalSlots < 1 {
@@ -96,6 +114,31 @@ func queryLlama(ep Endpoint) Entry {
 	e.SlotsBusy = busy
 	e.SlotsTotal = totalSlots
 
+	if kvTotal > 0 && kvFieldSeen {
+		u := float64(kvUsed) / float64(kvTotal)
+		if u < 0 {
+			u = 0
+		}
+		if u > 1 {
+			u = 1
+		}
+		e.Usage = &u
+		e.KVUsed = &kvUsed
+		e.KVTotal = &kvTotal
+		e.OK = true
+		return e
+	}
+	if totalSlots > 0 && !kvFieldSeen {
+		// No KV token fields on slots — fall back to busy/total (legacy `n` path also sets busy).
+		u := float64(busy) / float64(totalSlots)
+		e.Usage = &u
+		e.KVUsed = &kvUsed
+		if kvTotal > 0 {
+			e.KVTotal = &kvTotal
+		}
+		e.OK = true
+		return e
+	}
 	if kvTotal > 0 {
 		u := float64(kvUsed) / float64(kvTotal)
 		if u < 0 {
@@ -108,12 +151,77 @@ func queryLlama(ep Endpoint) Entry {
 		e.KVUsed = &kvUsed
 		e.KVTotal = &kvTotal
 		e.OK = true
-	} else if busy > 0 && totalSlots > 0 {
-		u := float64(busy) / float64(totalSlots)
-		e.Usage = &u
-		e.OK = true
+		return e
 	}
+	e.Error = "could not derive KV usage from /slots"
 	return e
+}
+
+// slotUsage ports legacy/cpp/pressure_snapshot_llama_parse.h: prefer cache_tokens, then
+// n_past, then next_token[].n_decoded while is_processing; fall back to the older `n` field
+// so pre-field-rename llama.cpp servers still work.
+func slotUsage(s map[string]any) (used int64, busy bool, kvFieldSeen bool) {
+	processing, _ := s["is_processing"].(bool)
+	busy = processing
+
+	c, ok := jsonInt64(s, "cache_tokens")
+	if !ok {
+		c, ok = jsonInt64(s, "n_past")
+	}
+	if ok {
+		kvFieldSeen = true
+	}
+	if !ok && processing {
+		if nt, isArr := s["next_token"].([]any); isArr {
+			kvFieldSeen = true
+			var acc int64
+			for _, item := range nt {
+				m, isObj := item.(map[string]any)
+				if !isObj {
+					continue
+				}
+				if v, vok := jsonInt64(m, "n_decoded"); vok {
+					acc += v
+				}
+			}
+			c, ok = acc, true
+		}
+	}
+	if !ok {
+		// Older llama.cpp exposed tokens-in-slot as `n`.
+		if v, vok := jsonInt64(s, "n"); vok {
+			kvFieldSeen = true
+			c = v
+			if v > 0 {
+				busy = true
+			}
+			ok = true
+		}
+	}
+	if ok && c > 0 {
+		used = c
+	}
+	return used, busy, kvFieldSeen
+}
+
+func jsonInt64(m map[string]any, key string) (int64, bool) {
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		return int64(n), true
+	case json.Number:
+		i, err := n.Int64()
+		return i, err == nil
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	default:
+		return 0, false
+	}
 }
 
 func get(client *http.Client, url string) ([]byte, bool) {

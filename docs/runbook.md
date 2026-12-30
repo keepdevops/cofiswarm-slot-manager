@@ -1,5 +1,11 @@
 # Architecture Flow: Agent → Slots → Coordinator → Modes
 
+> **Legacy C++ system.** This document describes the older Swarm Matrix / C++
+> coordinator topology (proxy configure, architect stream, cascade modes). It is
+> **not** an operations runbook for the current Go `cofiswarm-slot-manager`
+> binary. For the Go sidecar, see the repository [README](../README.md).
+> Reference C++ pressure/evict sources live under `legacy/cpp/`.
+
 How a prompt travels through the Swarm Matrix stack, and how the serving layer
 (agents grouped into model-server slots) relates to the orchestration layer
 (coordinator modes).

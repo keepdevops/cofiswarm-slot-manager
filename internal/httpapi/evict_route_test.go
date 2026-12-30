@@ -93,3 +93,41 @@ func TestEvictRejectsUnknownEndpointAndGET(t *testing.T) {
 		t.Fatalf("GET = %d", rr.Code)
 	}
 }
+
+func TestEvictAllEraseFailedIs502(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/props":
+			_, _ = w.Write([]byte(`{"total_slots":2,"n_ctx":1000}`))
+		case r.URL.Path == "/slots" && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(`[{"id":0,"n":10},{"id":1,"n":0}]`))
+		case strings.HasPrefix(r.URL.Path, "/slots/"):
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	host, p, _ := net.SplitHostPort(strings.TrimPrefix(ts.URL, "http://"))
+	port, _ := strconv.Atoi(p)
+	h := serverWith(t, fmt.Sprintf(
+		`{"endpoints":[{"endpoint_id":"coder","engine":"llama","host":%q,"port":%d}]}`, host, port))
+	rr := post(h, "")
+	var got map[string]any
+	_ = json.Unmarshal(rr.Body.Bytes(), &got)
+	if rr.Code != http.StatusBadGateway || got["ok"] != false {
+		t.Fatalf("want 502 ok=false when every erase fails, got %d %s", rr.Code, rr.Body)
+	}
+	errors, _ := got["errors"].([]any)
+	if len(errors) == 0 {
+		t.Fatalf("want per-endpoint errors, got %s", rr.Body)
+	}
+}
+
+func TestEvictHasNoWildcardCORS(t *testing.T) {
+	h := serverWith(t, `{"endpoints":[{"endpoint_id":"coder","engine":"llama","host":"127.0.0.1","port":1}]}`)
+	rr := post(h, "")
+	if rr.Header().Get("Access-Control-Allow-Origin") == "*" {
+		t.Fatal("evict must not send wildcard CORS")
+	}
+}

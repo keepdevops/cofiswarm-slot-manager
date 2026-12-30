@@ -1,13 +1,18 @@
 package evict
 
-import "github.com/keepdevops/cofiswarm-slot-manager/internal/pressure"
+import (
+	"fmt"
+
+	"github.com/keepdevops/cofiswarm-slot-manager/internal/pressure"
+)
 
 // Result reports one eviction pass.
 type Result struct {
 	Cleared     int      `json:"cleared"`               // slots erased
-	Endpoints   int      `json:"endpoints"`             // endpoints acted on
+	Endpoints   int      `json:"endpoints"`             // llama endpoints attempted
 	Skipped     []string `json:"skipped,omitempty"`     // expected skips, e.g. MLX has no KV slots
-	Unreachable []string `json:"unreachable,omitempty"` // llama endpoints that could not be evicted
+	Unreachable []string `json:"unreachable,omitempty"` // llama endpoints that could not be reached
+	Errors      []string `json:"errors,omitempty"`      // per-endpoint erase failures
 }
 
 // Run erases KV slots on every llama endpoint in eps (or only the one whose EndpointID is
@@ -46,8 +51,13 @@ func Run(eps []pressure.Endpoint, entries []pressure.Entry, only string,
 				slots = e.SlotsTotal
 			}
 		}
-		r.Cleared += erase(ep.Host, ep.Port, slots)
+		n := erase(ep.Host, ep.Port, slots)
 		r.Endpoints++
+		if n == 0 {
+			r.Errors = append(r.Errors, fmt.Sprintf("%s: no slots erased", label))
+			continue
+		}
+		r.Cleared += n
 	}
 	return r
 }
