@@ -37,3 +37,12 @@ func TestRunOnlyOneEndpoint(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 }
+
+func TestRunEraseFailureReportsErrors(t *testing.T) {
+	eps := []pressure.Endpoint{{EndpointID: "up", Engine: "llama", Host: "h", Port: 1}}
+	entries := []pressure.Entry{{EndpointID: "up", OK: true, SlotsTotal: 2}}
+	r := Run(eps, entries, "", func(string, int, int) int { return 0 })
+	if r.Cleared != 0 || r.Endpoints != 1 || len(r.Errors) != 1 {
+		t.Fatalf("want erase failure recorded, got %+v", r)
+	}
+}

@@ -40,17 +40,35 @@ func pressureHandler(d Deps) servicecomponent.Handler {
 		}
 		entries := d.Snapshot(eps)
 		out := make([]reading, 0, len(entries))
+		allOK := true
+		var firstErr string
 		for _, e := range entries {
-			usage := 0.0
-			if e.Usage != nil {
-				usage = *e.Usage
-			}
-			out = append(out, reading{
+			rd := reading{
 				EndpointID: e.EndpointID, Host: hostByPort[e.Port],
-				Port: e.Port, Slots: e.SlotsTotal, Usage: usage,
-			})
+				Port: e.Port, Slots: e.SlotsTotal, OK: e.OK,
+			}
+			if e.OK {
+				if e.Usage != nil {
+					rd.Usage = e.Usage
+				}
+			} else {
+				allOK = false
+				rd.Error = e.Error
+				if rd.Error == "" {
+					rd.Error = "unreachable"
+				}
+				if firstErr == "" {
+					firstErr = rd.Error
+				}
+			}
+			out = append(out, rd)
 		}
-		return pressureReply{SchemaVersion: servicecomponent.SchemaVersion, OK: true, Readings: out}, nil
+		return pressureReply{
+			SchemaVersion: servicecomponent.SchemaVersion,
+			OK:            allOK,
+			Error:         firstErr,
+			Readings:      out,
+		}, nil
 	}
 }
 
@@ -59,22 +77,63 @@ func evictHandler(d Deps) servicecomponent.Handler {
 		var req struct {
 			EndpointID string `json:"endpoint_id"`
 		}
-		if err := json.Unmarshal(data, &req); err != nil {
-			return nil, err
+		if len(data) > 0 {
+			if err := json.Unmarshal(data, &req); err != nil {
+				return nil, err
+			}
 		}
 		eps := d.Endpoints()
+		if req.EndpointID != "" && !hasEndpoint(eps, req.EndpointID) {
+			return evictReply{
+				SchemaVersion: servicecomponent.SchemaVersion,
+				OK:            false,
+				Error:         "unknown endpoint_id " + req.EndpointID,
+			}, nil
+		}
 		res := evict.Run(eps, d.Snapshot(eps), req.EndpointID, d.Evict)
-		return evictReply{SchemaVersion: servicecomponent.SchemaVersion, OK: len(res.Unreachable) == 0,
-			Cleared: res.Cleared, Endpoints: res.Endpoints, Skipped: res.Skipped, Unreachable: res.Unreachable}, nil
+		ok := res.Cleared > 0 && len(res.Unreachable) == 0 && len(res.Errors) == 0
+		reply := evictReply{
+			SchemaVersion: servicecomponent.SchemaVersion,
+			OK:            ok,
+			Cleared:       res.Cleared,
+			Endpoints:     res.Endpoints,
+			Skipped:       res.Skipped,
+			Unreachable:   res.Unreachable,
+			Errors:        res.Errors,
+		}
+		if !ok {
+			switch {
+			case req.EndpointID != "" && res.Endpoints == 0 && len(res.Unreachable) == 0 && len(res.Skipped) > 0:
+				reply.Error = "no reachable llama endpoint to evict"
+			case res.Cleared == 0 && len(res.Errors) > 0:
+				reply.Error = "evict failed: no slots erased"
+			case res.Endpoints == 0:
+				reply.Error = "no reachable llama endpoint to evict"
+			case len(res.Unreachable) > 0:
+				reply.Error = "one or more endpoints unreachable"
+			}
+		}
+		return reply, nil
 	}
 }
 
+func hasEndpoint(eps []pressure.Endpoint, id string) bool {
+	for _, ep := range eps {
+		if ep.EndpointID == id {
+			return true
+		}
+	}
+	return false
+}
+
 type reading struct {
-	EndpointID string  `json:"endpoint_id"`
-	Host       string  `json:"host"`
-	Port       int     `json:"port"`
-	Slots      int     `json:"slots"`
-	Usage      float64 `json:"usage"`
+	EndpointID string   `json:"endpoint_id"`
+	Host       string   `json:"host"`
+	Port       int      `json:"port"`
+	Slots      int      `json:"slots"`
+	Usage      *float64 `json:"usage"` // nil when the server was unreachable (not silent zero)
+	OK         bool     `json:"ok"`
+	Error      string   `json:"error,omitempty"`
 }
 
 type pressureReply struct {
@@ -92,4 +151,5 @@ type evictReply struct {
 	Endpoints     int      `json:"endpoints"`
 	Skipped       []string `json:"skipped,omitempty"`
 	Unreachable   []string `json:"unreachable,omitempty"`
+	Errors        []string `json:"errors,omitempty"`
 }

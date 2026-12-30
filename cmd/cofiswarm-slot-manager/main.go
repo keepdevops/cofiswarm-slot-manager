@@ -22,7 +22,7 @@ import (
 )
 
 func main() {
-	addr := flag.String("listen", ":8013", "listen address (HTTP mode)")
+	addr := flag.String("listen", defaultListen(), "listen address (HTTP mode; default 127.0.0.1:8013)")
 	cfg := flag.String("config", "", "endpoints json path")
 	busMode := flag.Bool("bus", false, "serve .slots.* on the NATS observer bus instead of HTTP")
 	natsURL := flag.String("nats", "nats://127.0.0.1:4222", "NATS URL (bus mode)")
@@ -56,6 +56,8 @@ func main() {
 
 	// Carrier presence (broker-free, default-off via COFISWARM_BRIDGE_URL): appear in the
 	// observer live roster over the zmq-bridge without needing a NATS broker.
+	// When COFISWARM_ZMQ_PUBLISH_ADDR is set, the observer SDK publishes presence over native
+	// ZMQ PUB instead of the HTTP bridge URL.
 	stopPresence := buspresence.StartPresence(os.Getenv("COFISWARM_BRIDGE_URL"), "slot-manager", map[string]any{"name": "slot-manager"})
 
 	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
@@ -76,6 +78,17 @@ func main() {
 	if err := httpSrv.Shutdown(shutCtx); err != nil {
 		log.Printf("slot-manager: graceful shutdown: %v", err)
 	}
+}
+
+// defaultListen binds loopback by default. Override with -listen, SLOT_MANAGER_LISTEN, or
+// COFISWARM_SLOT_MANAGER_LISTEN (e.g. 0.0.0.0:8013 for container publish).
+func defaultListen() string {
+	for _, k := range []string{"SLOT_MANAGER_LISTEN", "COFISWARM_SLOT_MANAGER_LISTEN"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return "127.0.0.1:8013"
 }
 
 func serveBus(url string, srv *httpapi.Server) {

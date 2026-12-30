@@ -69,7 +69,8 @@ func decisionLabel(clear, evict bool) string {
 	return "none"
 }
 
-// ReadingsFrom converts a pressure snapshot into loop readings (drops entries with no usage).
+// ReadingsFrom converts a pressure snapshot into loop readings (drops entries with no usage
+// and skips MLX endpoints — they expose no KV slots, same as manual eviction).
 func ReadingsFrom(entries []pressure.Entry, eps []pressure.Endpoint) []Reading {
 	hostPort := map[string]pressure.Endpoint{}
 	for _, ep := range eps {
@@ -81,6 +82,9 @@ func ReadingsFrom(entries []pressure.Entry, eps []pressure.Endpoint) []Reading {
 			continue
 		}
 		ep := hostPort[e.EndpointID]
+		if ep.Engine == "mlx" {
+			continue
+		}
 		out = append(out, Reading{
 			EndpointID: e.EndpointID, Host: ep.Host, Port: e.Port,
 			Slots: e.SlotsTotal, Usage: *e.Usage,
